@@ -1,0 +1,237 @@
+"""Pagina di caricamento e classificazione documenti."""
+
+import json
+from pathlib import Path
+
+import streamlit as st
+import pandas as pd
+
+from parsers.classifier import classifica_documento
+from parsers.bilancio_parser import BilancioParser
+from config import TIPO_DOCUMENTO, UPLOAD_DIR
+
+st.set_page_config(page_title="Caricamento Documenti", page_icon="📁", layout="wide")
+st.title("Caricamento Documenti")
+
+CACHE_FILE = UPLOAD_DIR / "_classificazione_cache.json"
+
+
+def _salva_cache(classificazione: list[dict]):
+    """Salva classificazione su disco per evitare rielaborazione."""
+    CACHE_FILE.write_text(json.dumps(classificazione, ensure_ascii=False), encoding="utf-8")
+
+
+def _carica_cache() -> list[dict] | None:
+    """Carica classificazione da cache su disco."""
+    if CACHE_FILE.exists():
+        try:
+            return json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    return None
+
+
+@st.cache_data(show_spinner="Classificazione documenti in corso...")
+def _classifica_file(nomi: tuple[str, ...]) -> list[dict]:
+    """Classifica tutti i file (cachata da Streamlit finche' la lista non cambia)."""
+    risultati = []
+    for nome in nomi:
+        tmp_path = UPLOAD_DIR / nome
+        if tmp_path.exists():
+            risultati.append(classifica_documento(tmp_path))
+    return risultati
+
+
+# --- Sezione 1: Upload nuovi file ---
+st.header("1. Carica i documenti")
+uploaded_files = st.file_uploader(
+    "Trascina qui i tuoi file PDF o Excel",
+    type=["pdf", "xlsx", "xls"],
+    accept_multiple_files=True,
+)
+
+# Quando ci sono nuovi file nell'uploader, salvali su disco
+if uploaded_files:
+    nomi_salvati = st.session_state.get("_nomi_file_salvati", set())
+    nuovi = False
+    for f in uploaded_files:
+        if f.name not in nomi_salvati:
+            tmp_path = UPLOAD_DIR / f.name
+            file_bytes = f.getvalue()
+            if not file_bytes:
+                st.warning(f"Il file '{f.name}' e' vuoto, saltato.")
+                continue
+            tmp_path.write_bytes(file_bytes)
+            nomi_salvati.add(f.name)
+            nuovi = True
+    st.session_state._nomi_file_salvati = nomi_salvati
+
+    if nuovi:
+        # Invalida cache session_state per forzare riclassificazione
+        st.session_state.pop("classificazione", None)
+
+# --- Da qui in poi: mostra sempre lo stato corrente ---
+nomi_salvati = st.session_state.get("_nomi_file_salvati", set())
+
+# Se non ci sono nomi in session_state, prova a recuperare dalla cache disco
+if not nomi_salvati:
+    cached = _carica_cache()
+    if cached:
+        # Verifica che i file esistano ancora
+        nomi_validi = set()
+        for c in cached:
+            if (UPLOAD_DIR / c["file"]).exists():
+                nomi_validi.add(c["file"])
+        if nomi_validi:
+            nomi_salvati = nomi_validi
+            st.session_state._nomi_file_salvati = nomi_salvati
+            st.session_state.classificazione = [c for c in cached if c["file"] in nomi_validi]
+
+if not nomi_salvati:
+    st.info("Carica dei file per iniziare.")
+    st.stop()
+
+st.success(f"{len(nomi_salvati)} file caricati")
+
+# Pulsante per resettare tutto
+if st.button("Rimuovi tutti i file e ricomincia"):
+    for nome in nomi_salvati:
+        p = UPLOAD_DIR / nome
+        if p.exists():
+            p.unlink()
+    if CACHE_FILE.exists():
+        CACHE_FILE.unlink()
+    _classifica_file.clear()
+    for key in ("_nomi_file_salvati", "classificazione", "dati_bilancio",
+                "analisi_bilancio", "dati_contributivi", "analisi_previdenziale"):
+        st.session_state.pop(key, None)
+    st.rerun()
+
+# --- Classificazione (con doppia cache: st.cache_data + session_state) ---
+if "classificazione" not in st.session_state or not st.session_state.classificazione:
+    # Usa st.cache_data: riesegue solo se la lista di nomi cambia
+    classificazione = _classifica_file(tuple(sorted(nomi_salvati)))
+    st.session_state.classificazione = classificazione
+    _salva_cache(classificazione)
+
+classificazione = st.session_state.classificazione
+
+# --- Sezione 2: Classificazione ---
+st.header("2. Classificazione automatica")
+if not classificazione:
+    st.warning("Nessun documento classificato. Prova a ricaricare i file.")
+    st.stop()
+
+df = pd.DataFrame(classificazione)
+df["tipo_label"] = df["tipo"].map(lambda t: TIPO_DOCUMENTO.get(t, t))
+
+st.dataframe(
+    df[["file", "tipo_label", "confidenza", "anno"]].rename(columns={
+        "file": "File",
+        "tipo_label": "Tipo Documento",
+        "confidenza": "Confidenza",
+        "anno": "Anno",
+    }),
+    width="stretch",
+)
+
+
+# --- Sezione 3: Correzione manuale ---
+@st.fragment
+def sezione_correzione():
+    st.header("3. Correzione manuale (opzionale)")
+    st.markdown("Se la classificazione non e' corretta, puoi modificarla qui sotto.")
+
+    cls_list = st.session_state.classificazione
+    modificato = False
+
+    for idx, cls in enumerate(cls_list):
+        col1, col2 = st.columns([3, 1])
+        with col1:
+            nuovo_tipo = st.selectbox(
+                f"{cls['file']}",
+                options=list(TIPO_DOCUMENTO.keys()),
+                format_func=lambda t: TIPO_DOCUMENTO[t],
+                index=list(TIPO_DOCUMENTO.keys()).index(cls["tipo"])
+                if cls["tipo"] in TIPO_DOCUMENTO else 0,
+                key=f"tipo_{idx}",
+            )
+            if cls_list[idx]["tipo"] != nuovo_tipo:
+                cls_list[idx]["tipo"] = nuovo_tipo
+                modificato = True
+        with col2:
+            nuovo_anno = st.number_input(
+                "Anno", value=cls["anno"] or 2024, key=f"anno_{idx}",
+                min_value=2000, max_value=2030,
+            )
+            if cls_list[idx]["anno"] != nuovo_anno:
+                cls_list[idx]["anno"] = nuovo_anno
+                modificato = True
+
+    if modificato:
+        st.session_state.classificazione = cls_list
+        _salva_cache(cls_list)
+
+sezione_correzione()
+
+
+# --- Sezione 4: Estrazione dati bilancio ---
+@st.fragment
+def sezione_estrazione():
+    cls = st.session_state.classificazione
+    bilanci = [c for c in cls if c["tipo"] in ("bilancio", "situazione_contabile")]
+
+    if not bilanci:
+        return
+
+    st.header("4. Estrazione dati di bilancio")
+
+    # Mostra risultati precedenti se esistono
+    if st.session_state.get("dati_bilancio"):
+        st.info(f"Dati gia' estratti per {len(st.session_state.dati_bilancio)} bilanci. Clicca per riestrarre.")
+        for d in st.session_state.dati_bilancio:
+            with st.expander(f"Bilancio {d.anno}"):
+                col1, col2, col3 = st.columns(3)
+                col1.metric("Ricavi", f"{d.ricavi:,.0f}")
+                col2.metric("Utile/Perdita", f"{d.utile_perdita:,.0f}")
+                col3.metric("Patrimonio Netto", f"{d.patrimonio_netto:,.0f}")
+
+    if st.button("Estrai dati dai bilanci", type="primary"):
+        parser = BilancioParser()
+        dati_list = []
+        errori = []
+        progress = st.progress(0)
+
+        for i, bil in enumerate(bilanci):
+            file_path = UPLOAD_DIR / bil["file"]
+            with st.spinner(f"Elaborazione {bil['file']}..."):
+                try:
+                    dati = parser.parse(file_path)
+                    if bil["anno"]:
+                        dati.anno = bil["anno"]
+                    dati_list.append(dati)
+                except Exception as e:
+                    errori.append(f"{bil['file']}: {e}")
+            progress.progress((i + 1) / len(bilanci))
+
+        if errori:
+            for err in errori:
+                st.error(err)
+
+        if dati_list:
+            st.session_state.dati_bilancio = dati_list
+            st.session_state.pop("analisi_bilancio", None)
+            st.success(f"Estratti dati da {len(dati_list)} bilanci")
+
+            for d in dati_list:
+                with st.expander(f"Bilancio {d.anno}"):
+                    col1, col2, col3 = st.columns(3)
+                    col1.metric("Ricavi", f"{d.ricavi:,.0f}")
+                    col2.metric("Utile/Perdita", f"{d.utile_perdita:,.0f}")
+                    col3.metric("Patrimonio Netto", f"{d.patrimonio_netto:,.0f}")
+
+sezione_estrazione()
+
+# Riepilogo
+st.divider()
+st.markdown("**Prossimo passo:** vai alla pagina di analisi dal menu laterale.")

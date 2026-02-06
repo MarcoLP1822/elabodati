@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pip install:*)",
+      "Bash(python -c \"from parsers.classifier import classifica_cartella; from analyzers.bilancio import AnalizzatoreBilancio; from analyzers.previdenziale import AnalizzatorePrevidenziale; from reports.charts import grafico_dashboard_indici; from reports.export import analisi_bilancio_to_excel; print\\(''Tutti gli import OK''\\)\")",
+      "Bash(python -c:*)",
+      "Bash(dir:*)"
+    ]
+  }
+}
