@@ -16,8 +16,6 @@ from reports._pf3_filler import PF3_SHEET_NAME, compila_pf3
 # Sheet name constants
 SHEET_PF1 = "PF1_Analisi di Bilancio"
 SHEET_PF2 = "PF2_Indici CNDCEC"
-SHEET_PF3 = "PF3_Pianificazione Fiscale"
-
 # Column mapping: year index -> Excel column (C=3, D=4, E=5, F=6)
 COLONNE_ANNI = {0: 3, 1: 4, 2: 5, 3: 6}
 
@@ -171,9 +169,10 @@ def _aggrega_bilanci(entita_list: list[DatiEntita]) -> list[DatiBilancio]:
     for anno, bilanci in sorted(anni_data.items()):
         consolidato = DatiBilancio(anno=anno, denominazione="Gruppo Ciardiello")
         for f in dataclass_fields(DatiBilancio):
-            if f.type == "float" or f.type is float:
-                total = sum(getattr(b, f.name, 0) or 0 for b in bilanci)
-                setattr(consolidato, f.name, total)
+            if f.name in ("anno", "denominazione", "voci"):
+                continue  # skip non-numeric fields
+            val = sum(getattr(b, f.name, 0) or 0 for b in bilanci)
+            setattr(consolidato, f.name, val)
         result.append(consolidato)
 
     return result[-4:]  # Last 4 years

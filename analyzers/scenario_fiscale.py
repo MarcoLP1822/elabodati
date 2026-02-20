@@ -124,6 +124,7 @@ def _calcola_carico_totale_srl(
     utile_ante_imposte: float,
     tfm: float = 0.0,
     dividendi_rate: float = _DIVIDENDI_FLAT_TAX,
+    valore_produzione: float = 0.0,
 ) -> dict:
     """Calculate total tax burden for an SRL administrator scenario.
 
@@ -142,9 +143,9 @@ def _calcola_carico_totale_srl(
     imponibile_societa = max(utile_ante_imposte - costi_deducibili, 0.0)
 
     ires = calcola_ires(imponibile_societa)
-    # IRAP base is valore della produzione; approximate as utile + compenso costs
-    # (compenso admin is not deductible for IRAP in simplified model)
-    irap = calcola_irap(utile_ante_imposte)
+    # IRAP base is valore della produzione (A-B in CE), fall back to utile
+    irap_base = valore_produzione if valore_produzione > 0 else utile_ante_imposte
+    irap = calcola_irap(irap_base)
 
     utile_netto_societa = max(imponibile_societa - ires, 0.0)
     tassa_dividendi = round(utile_netto_societa * dividendi_rate, 2)
@@ -200,7 +201,7 @@ def genera_scenario_base(
     compenso = 0.0
     irpef_reale = 0.0
     if rpf:
-        compenso = rpf.reddito_lavoro_autonomo or rpf.reddito_impresa or 0.0
+        compenso = rpf.reddito_complessivo or rpf.reddito_lavoro_autonomo or rpf.reddito_impresa or 0.0
         irpef_reale = rpf.imposta_netta
 
     ires_reale = rsc.imposta_netta if rsc else 0.0
@@ -241,6 +242,7 @@ def genera_scenario_base(
 def genera_scenario_compenso_ottimale(
     utile_ante_imposte: float,
     scenario_base: ScenarioFiscale,
+    valore_produzione: float = 0.0,
 ) -> ScenarioFiscale:
     """Find optimal administrator compensation by brute-force search.
 
@@ -265,13 +267,14 @@ def genera_scenario_compenso_ottimale(
         result = _calcola_carico_totale_srl(
             compenso=float(compenso),
             utile_ante_imposte=utile_ante_imposte,
+            valore_produzione=valore_produzione,
         )
         if best is None or result["carico_totale"] < best["carico_totale"]:
             best = result
             best_compenso = float(compenso)
 
     if best is None:
-        best = _calcola_carico_totale_srl(0.0, utile_ante_imposte)
+        best = _calcola_carico_totale_srl(0.0, utile_ante_imposte, valore_produzione=valore_produzione)
 
     risparmio = scenario_base.carico_fiscale_totale - best["carico_totale"]
 
@@ -302,6 +305,7 @@ def genera_scenario_compenso_ottimale(
 def genera_scenario_compenso_tfm(
     utile_ante_imposte: float,
     scenario_compenso: ScenarioFiscale,
+    valore_produzione: float = 0.0,
 ) -> ScenarioFiscale:
     """Add TFM accrual on top of optimal compenso.
 
@@ -326,6 +330,7 @@ def genera_scenario_compenso_tfm(
         compenso=compenso,
         utile_ante_imposte=utile_ante_imposte,
         tfm=tfm,
+        valore_produzione=valore_produzione,
     )
 
     # risparmio is always vs the base scenario (scenario_compenso already has
@@ -363,6 +368,7 @@ def genera_scenario_dividendi_mix(
     utile_ante_imposte: float,
     scenario_base: ScenarioFiscale,
     has_holding: bool = True,
+    valore_produzione: float = 0.0,
 ) -> ScenarioFiscale:
     """Minimal compenso + route all profit as dividendi.
 
@@ -385,6 +391,7 @@ def genera_scenario_dividendi_mix(
         compenso=compenso,
         utile_ante_imposte=utile_ante_imposte,
         dividendi_rate=dividendi_rate,
+        valore_produzione=valore_produzione,
     )
 
     risparmio = scenario_base.carico_fiscale_totale - result["carico_totale"]
@@ -432,13 +439,14 @@ def genera_scenari(
     if tipo_entita == "PF":
         return scenari
 
-    # Get utile_ante_imposte from most recent bilancio
+    # Get utile_ante_imposte and valore_produzione from most recent bilancio
     ultimo_bil = _ultimo_anno_bilancio(dati_bilancio)
     utile_ante_imposte = ultimo_bil.risultato_ante_imposte if ultimo_bil else 0.0
+    valore_produzione = ultimo_bil.valore_produzione if ultimo_bil else 0.0
 
     # SAS and SRL both get compenso optimization
     scenario_compenso = genera_scenario_compenso_ottimale(
-        utile_ante_imposte, scenario_base
+        utile_ante_imposte, scenario_base, valore_produzione=valore_produzione
     )
     scenari.append(scenario_compenso)
 
@@ -446,11 +454,14 @@ def genera_scenari(
         return scenari
 
     # SRL gets TFM and dividendi mix scenarios too
-    scenario_tfm = genera_scenario_compenso_tfm(utile_ante_imposte, scenario_compenso)
+    scenario_tfm = genera_scenario_compenso_tfm(
+        utile_ante_imposte, scenario_compenso, valore_produzione=valore_produzione
+    )
     scenari.append(scenario_tfm)
 
     scenario_div = genera_scenario_dividendi_mix(
-        utile_ante_imposte, scenario_base, has_holding=True
+        utile_ante_imposte, scenario_base, has_holding=True,
+        valore_produzione=valore_produzione,
     )
     scenari.append(scenario_div)
 

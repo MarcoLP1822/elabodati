@@ -9,7 +9,7 @@ from core.models import DatiBilancio
 EXPECTED_SHEETS = [
     "PF1_Analisi di Bilancio",
     "PF2_Indici CNDCEC",
-    "PF3_Pianificazione Fiscale",
+    "PF3_Pianificazione Fiscale ",
 ]
 
 
