@@ -1,5 +1,6 @@
 """Compila il template Excel Pianificazione Fiscale (versione Beta)."""
 
+from dataclasses import fields as dataclass_fields
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
@@ -7,8 +8,10 @@ from typing import Optional
 from openpyxl import load_workbook
 from openpyxl.workbook import Workbook
 
-from config import TEMPLATE_BETA_PATH, SETTORE_CNDCEC_MAP
+from config import FISCAL_CONSTANTS, TEMPLATE_BETA_PATH, SETTORE_CNDCEC_MAP
 from core.models import DatiBilancio, DatiEntita, ScenarioFiscale
+from reports._irpef_filler import compila_calcolo_irpef
+from reports._pf3_filler import PF3_SHEET_NAME, compila_pf3
 
 # Sheet name constants
 SHEET_PF1 = "PF1_Analisi di Bilancio"
@@ -82,7 +85,13 @@ def compila_template_beta(
         _compila_pf1(wb[SHEET_PF1], dati_entita)
     if SHEET_PF2 in wb.sheetnames:
         _compila_pf2(wb[SHEET_PF2], dati_entita)
-    # PF3 and IRPEF sheets will be added by tasks 3.3 and 3.4
+
+    # PF3 - Pianificazione Fiscale
+    if PF3_SHEET_NAME in wb.sheetnames:
+        compila_pf3(wb[PF3_SHEET_NAME], dati_entita, dati_entita.scenari)
+
+    # Calcolo IRPEF sheets - verify/update tax brackets
+    compila_calcolo_irpef(wb, FISCAL_CONSTANTS)
 
     output = BytesIO()
     wb.save(output)
@@ -149,3 +158,38 @@ def _compila_pf2(sheet, dati_entita: DatiEntita) -> None:
             settore = SETTORE_CNDCEC_MAP.get("default", "G")
 
     sheet.cell(22, 2).value = settore  # B22
+
+
+def _aggrega_bilanci(entita_list: list[DatiEntita]) -> list[DatiBilancio]:
+    """Sum balance sheet data across entities per year."""
+    anni_data: dict[int, list[DatiBilancio]] = {}
+    for entita in entita_list:
+        for db in entita.dati_bilancio:
+            anni_data.setdefault(db.anno, []).append(db)
+
+    result = []
+    for anno, bilanci in sorted(anni_data.items()):
+        consolidato = DatiBilancio(anno=anno, denominazione="Gruppo Ciardiello")
+        for f in dataclass_fields(DatiBilancio):
+            if f.type == "float" or f.type is float:
+                total = sum(getattr(b, f.name, 0) or 0 for b in bilanci)
+                setattr(consolidato, f.name, total)
+        result.append(consolidato)
+
+    return result[-4:]  # Last 4 years
+
+
+def compila_template_consolidato(
+    entita_list: list[DatiEntita],
+    output_path: Optional[Path] = None,
+) -> BytesIO:
+    """Compila il template con dati consolidati di gruppo (somma di tutte le entita)."""
+    bilanci_consolidati = _aggrega_bilanci(entita_list)
+
+    gruppo = DatiEntita(
+        nome="Gruppo Ciardiello",
+        tipo="GRUPPO",
+        dati_bilancio=bilanci_consolidati,
+    )
+
+    return compila_template_beta(gruppo, output_path=output_path)
