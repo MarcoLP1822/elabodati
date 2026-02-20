@@ -56,3 +56,58 @@ PREVIDENZIALE_DEFAULTS = {
     "tasso_rendimento_montante": 0.02,
     "coefficiente_trasformazione_67": 0.05575,
 }
+
+# Template Pianificazione Fiscale (Beta)
+TEMPLATE_BETA_PATH = BASE_DIR / "templates" / "Pianificazione Fiscale_Foglio di Lavoro_Versione Beta.xlsx"
+
+# Costanti fiscali italiane 2025
+FISCAL_CONSTANTS = {
+    # IRPEF - 3 scaglioni strutturali 2025
+    "irpef_brackets": [(28_000, 0.23), (50_000, 0.35), (float("inf"), 0.43)],
+    "addizionale_regionale": 0.0173,
+    "addizionale_comunale": 0.008,
+    # IRES
+    "ires_rate": 0.24,
+    # IRAP
+    "irap_rate_base": 0.039,
+    "irap_rates_by_region": {
+        "Trento": 0.0268, "Sardegna": 0.0293, "Lombardia": 0.039,
+        "Veneto": 0.0408, "Marche": 0.0473, "Lazio": 0.0482, "Campania": 0.0497,
+    },
+    # INPS Gestione Separata (amministratori SRL)
+    "inps_gs_rate_no_copertura": 0.3372,
+    "inps_gs_rate_con_copertura": 0.24,
+    "inps_gs_massimale": 120_607,
+    "inps_gs_split_admin": 1 / 3,
+    "inps_gs_split_company": 2 / 3,
+    # INPS Artigiani/Commercianti
+    "inps_artigiani_rate": 0.24,
+    "inps_commercianti_rate": 0.2448,
+    "inps_minimale": 18_555,
+    "inps_contributo_fisso_artigiani": 4_460.64,
+    "inps_contributo_fisso_commercianti": 4_549.70,
+    "inps_soglia_addizionale": 55_448,
+    "inps_massimale": 120_607,
+    # Dividendi
+    "dividendi_flat_tax_pf": 0.26,
+    "dividendi_holding_exemption": 0.95,
+    "dividendi_holding_effective_rate": 0.012,
+    # TFM
+    "tfm_tassazione_separata_limit": 1_000_000,
+    # Break-even thresholds
+    "compenso_efficient_zone": 28_000,
+    "compenso_breakeven_zone": 50_000,
+    "combined_corporate_tax": 0.279,
+    "combined_dividendi_tax": 0.466,
+}
+
+# Mapping settore CNDCEC per tipo entita
+SETTORE_CNDCEC_MAP = {
+    "farmacia": "G",
+    "commercio": "G",
+    "rappresentanze": "G",
+    "holding": "K",
+    "costruzioni": "F",
+    "building": "F",
+    "default": "G",
+}
