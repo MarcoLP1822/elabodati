@@ -8,16 +8,16 @@ from core.utils import get_file_extension
 
 # Pattern di riconoscimento per nome file
 FILENAME_PATTERNS = {
-    "bilancio": [r"bilancio\s*depositato", r"bilancio\s*\d{4}"],
-    "situazione_contabile": [r"situazione\s*contabile"],
-    "rpf": [r"rpf\s*\d{4}", r"redditi?\s*persone?\s*fisiche?"],
-    "rsc": [r"rsc\s*\d{4}", r"redditi?\s*societ"],
-    "irap": [r"irap\s*\d{4}", r"irap\s*da\s*cassetto"],
+    "bilancio": [r"bilancio[\s_]*depositato", r"bilancio[\s_]*\d{4}"],
+    "situazione_contabile": [r"situazione[\s_]*contabile"],
+    "rpf": [r"rpf[\s_]*\d{4}", r"redditi?[\s_]*persone?[\s_]*fisiche?"],
+    "rsc": [r"rsc[\s_]*\d{4}", r"redditi?[\s_]*societ"],
+    "irap": [r"irap[\s_]*\d{4}", r"irap[\s_]*da[\s_]*cassetto"],
     "visura": [r"visura"],
-    "contributivo": [r"estratto\s*contributivo", r"contributiv"],
+    "contributivo": [r"estratto[\s_]*contributivo", r"contributiv"],
     "cedolini": [r"cedolini?"],
-    "costituzione": [r"costituzione", r"atto\s*costitutivo"],
-    "centrale_rischi": [r"centrale\s*rischi"],
+    "costituzione": [r"costituzione", r"atto[\s_]*costitutivo"],
+    "centrale_rischi": [r"centrale[\s_]*rischi"],
 }
 
 # Pattern di riconoscimento per contenuto PDF
