@@ -159,3 +159,40 @@ class DatiIRPEF:
     reddito_imponibile: float = 0.0  # Reddito complessivo imponibile
     royalties: float = 0.0  # Redditi da royalties/diritti d'autore (tassazione separata)
     num_figli: int = 0  # Numero figli a carico per detrazioni
+
+
+@dataclass
+class ScenarioFiscale:
+    """Scenario di ottimizzazione fiscale con leve e risultati stimati."""
+    nome: str
+    descrizione: str
+    compenso_amministratore: float = 0.0
+    dividendi: float = 0.0
+    tfm_annuale: float = 0.0
+    costi_deducibili_extra: float = 0.0
+    irpef_stimata: float = 0.0
+    ires_stimata: float = 0.0
+    irap_stimata: float = 0.0
+    inps_stimata: float = 0.0
+    carico_fiscale_totale: float = 0.0
+    risparmio_vs_base: float = 0.0
+
+
+@dataclass
+class DatiEntita:
+    """Dati aggregati di una singola entita (societa o persona fisica)."""
+    nome: str
+    tipo: str  # "SRL", "SAS", "PF"
+    settore_cndcec: str = ""  # "A"-"S"
+    dati_bilancio: list[DatiBilancio] = field(default_factory=list)
+    dati_dichiarazioni: list[DatiDichiarazione] = field(default_factory=list)
+    dati_contributivi: Optional[DatiContributivi] = None
+    scenari: list[ScenarioFiscale] = field(default_factory=list)
+
+
+@dataclass
+class PianificazioneFiscaleResult:
+    """Risultato completo della pianificazione fiscale autonoma."""
+    entita: list[DatiEntita] = field(default_factory=list)
+    file_output: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
