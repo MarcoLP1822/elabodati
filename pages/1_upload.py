@@ -129,7 +129,8 @@ if st.button("Rimuovi tutti i file e ricomincia"):
         CACHE_FILE.unlink()
     _classifica_file.clear()
     for key in ("_nomi_file_salvati", "classificazione", "dati_bilancio",
-                "analisi_bilancio", "dati_contributivi", "analisi_previdenziale"):
+                "analisi_bilancio", "dati_contributivi", "analisi_previdenziale",
+                "pianificazione_result"):
         st.session_state.pop(key, None)
     st.rerun()
 
@@ -257,6 +258,80 @@ def sezione_estrazione():
                     col3.metric("Patrimonio Netto", f"{d.patrimonio_netto:,.0f}")
 
 sezione_estrazione()
+
+
+# --- Sezione 5: Pianificazione Fiscale Completa ---
+@st.fragment
+def sezione_pianificazione_fiscale():
+    """Genera la pianificazione fiscale completa per tutte le entita."""
+    # Only show if documents have been uploaded and classified
+    cls = st.session_state.get("classificazione")
+    if not cls:
+        return
+
+    st.header("5. Pianificazione Fiscale Completa")
+    st.write("Genera automaticamente la pianificazione fiscale per tutte le aziende trovate nei documenti caricati.")
+
+    # Show previous results if they exist
+    if st.session_state.get("pianificazione_result"):
+        result = st.session_state.pianificazione_result
+        st.info(f"Pianificazione gia' generata: {len(result.get('file_generati', []))} file.")
+
+        # Download buttons for each file
+        for file_path in result.get("file_generati", []):
+            p = Path(file_path)
+            if p.exists():
+                with open(p, "rb") as f:
+                    st.download_button(
+                        label=f"Scarica {p.name}",
+                        data=f.read(),
+                        file_name=p.name,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+
+    if st.button("Genera Pianificazione Fiscale", type="primary"):
+        from agent import tool_pianificazione_fiscale_completa
+
+        with st.spinner("Elaborazione in corso... Classificazione, estrazione dati, generazione scenari..."):
+            result_json = tool_pianificazione_fiscale_completa(str(UPLOAD_DIR))
+            result = json.loads(result_json)
+
+        if result.get("successo"):
+            st.success(f"Pianificazione completata! {result.get('entita_analizzate', 0)} entita analizzate.")
+
+            # Show warnings
+            for warn in result.get("warnings", []):
+                st.warning(warn)
+
+            # Show errors
+            for err in result.get("errori", []):
+                st.error(err)
+
+            # Download buttons
+            for file_path in result.get("file_generati", []):
+                p = Path(file_path)
+                if p.exists():
+                    with open(p, "rb") as f:
+                        st.download_button(
+                            label=f"Scarica {p.name}",
+                            data=f.read(),
+                            file_name=p.name,
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        )
+
+            # Show scenario highlights
+            scenari = result.get("scenari_per_entita", {})
+            if scenari:
+                st.subheader("Scenari generati")
+                for entita, nomi in scenari.items():
+                    st.write(f"**{entita}**: {', '.join(nomi)}")
+
+            # Cache result
+            st.session_state.pianificazione_result = result
+        else:
+            st.error(f"Errore: {result.get('errore', 'Errore sconosciuto')}")
+
+sezione_pianificazione_fiscale()
 
 # Riepilogo
 st.divider()

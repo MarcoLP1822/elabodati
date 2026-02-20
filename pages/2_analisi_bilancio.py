@@ -11,7 +11,11 @@ from reports.charts import (
     grafico_conto_economico,
 )
 from reports.export import analisi_bilancio_to_excel, indici_to_dataframe
-from reports.template_filler import compila_template_bilancio, TEMPLATE_PATH
+# NOTE: compila_template_bilancio / TEMPLATE_PATH removed — old API replaced by
+# compila_template_beta (DatiEntita-based) in reports.template_filler.
+# The template export button below is disabled until the page is updated to
+# build a DatiEntita object from the analysis results.
+# from reports.template_filler import compila_template_bilancio, TEMPLATE_PATH
 from core.utils import format_percentuale, format_euro
 
 st.set_page_config(page_title="Analisi di Bilancio", page_icon="📈", layout="wide")
@@ -233,21 +237,7 @@ with col_exp1:
     )
 
 with col_exp2:
-    if TEMPLATE_PATH.exists():
-        template_data = compila_template_bilancio(analisi, dati_inps=dati_inps, dati_irpef=dati_irpef)
-        extras = []
-        if dati_inps:
-            extras.append("INPS")
-        if dati_irpef:
-            extras.append("IRPEF")
-        label_extra = " + " + " + ".join(extras) if extras else ""
-        st.download_button(
-            label=f"📋 Formato Pianificazione Fiscale{label_extra}",
-            data=template_data,
-            file_name=f"pianificazione_fiscale_{analisi.denominazione or 'report'}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary",
-            help="Template cliente con formule e indici automatici" + (f" - Include: {', '.join(extras)}" if extras else "")
-        )
-    else:
-        st.warning("Template non disponibile")
+    # Template export temporarily disabled — old compila_template_bilancio API
+    # has been replaced by compila_template_beta which requires DatiEntita.
+    # Use the "Pianificazione Fiscale Completa" button on the Upload page instead.
+    st.info("Per la pianificazione fiscale completa, usa il pulsante nella pagina di caricamento.")
