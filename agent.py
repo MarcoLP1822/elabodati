@@ -12,7 +12,11 @@ load_dotenv(Path(__file__).parent / ".env")
 from anthropic import Anthropic
 
 # Import diretto delle funzioni dal progetto
-from parsers.classifier import classifica_documento, classifica_cartella
+from parsers.classifier import classifica_documento, classifica_cartella, classifica_per_entita, rileva_tipo_entita, rileva_settore_cndcec
+from analyzers.scenario_fiscale import genera_scenari
+from reports.template_filler import compila_template_beta, compila_template_consolidato
+from core.validation import valida_dati_bilancio, valida_output_excel
+from core.models import DatiEntita, PianificazioneFiscaleResult
 from parsers.bilancio_parser import BilancioParser
 from parsers.dichiarazioni_parser import DichiarazioniParser
 from parsers.contributivo_parser import ContributivoParser
@@ -212,6 +216,20 @@ TOOLS = [
                 "folder_path": {
                     "type": "string",
                     "description": "Percorso alla cartella contenente i bilanci PDF",
+                },
+            },
+            "required": ["folder_path"],
+        },
+    },
+    {
+        "name": "pianificazione_fiscale_completa",
+        "description": "Esegue la pianificazione fiscale COMPLETA: classifica documenti, estrae dati, genera scenari di ottimizzazione fiscale, compila template Excel per ogni azienda + consolidato di gruppo. Usa questo tool quando l'utente chiede di analizzare i documenti per la pianificazione fiscale.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "folder_path": {
+                    "type": "string",
+                    "description": "Percorso alla cartella con i documenti (bilanci, dichiarazioni, estratti contributivi)",
                 },
             },
             "required": ["folder_path"],
@@ -642,6 +660,144 @@ def tool_analisi_bilancio_completa(folder_path: str) -> str:
     return json.dumps(riepilogo, ensure_ascii=False, indent=2)
 
 
+def tool_pianificazione_fiscale_completa(folder_path: str) -> str:
+    """Pianificazione fiscale completa: classifica, estrae, genera scenari, compila template."""
+    safe_folder = validate_folder_path(folder_path, _ALLOWED_FOLDER_ROOTS)
+    errori: list[str] = []
+    warnings: list[str] = []
+
+    # 1. CLASSIFY: classifica tutti i documenti nella cartella
+    classificazione = classifica_cartella(str(safe_folder))
+    if not classificazione:
+        return json.dumps({"errore": f"Nessun documento trovato in '{folder_path}'"})
+
+    # 2. GROUP: raggruppa per entita
+    gruppi = classifica_per_entita(classificazione)
+
+    # 3-4. PARSE per entity + BUILD DatiEntita
+    entita_list: list[DatiEntita] = []
+
+    for nome_entita, docs in gruppi.items():
+        if nome_entita == "non_classificati":
+            continue
+
+        tipo = rileva_tipo_entita(nome_entita)
+        settore = rileva_settore_cndcec(nome_entita)
+
+        bilanci_per_anno: dict[int, tuple[DatiBilancio, int, str]] = {}
+        dichiarazioni: list[DatiDichiarazione] = []
+        contributivi: DatiContributivi | None = None
+
+        for doc in docs:
+            file_path = safe_folder / doc["file"]
+            tipo_doc = doc["tipo"]
+
+            try:
+                if tipo_doc in ("bilancio", "situazione_contabile"):
+                    # Parse bilancio
+                    parser = BilancioParser()
+                    dati = parser.parse(file_path)
+                    anno = dati.anno
+                    priorita = 1 if tipo_doc == "bilancio" else 2
+
+                    # Deduplication: keep one per anno, prefer bilancio over situazione_contabile
+                    if anno not in bilanci_per_anno:
+                        bilanci_per_anno[anno] = (dati, priorita, doc["file"])
+                    elif priorita < bilanci_per_anno[anno][1]:
+                        bilanci_per_anno[anno] = (dati, priorita, doc["file"])
+                    elif (priorita == bilanci_per_anno[anno][1]
+                          and dati.totale_attivo > bilanci_per_anno[anno][0].totale_attivo):
+                        bilanci_per_anno[anno] = (dati, priorita, doc["file"])
+
+                elif tipo_doc in ("rpf", "rsc", "irap"):
+                    # Parse dichiarazione
+                    parser_dich = DichiarazioniParser()
+                    dati_dich = parser_dich.parse(file_path)
+                    dichiarazioni.append(dati_dich)
+
+                elif tipo_doc == "contributivo":
+                    # Parse contributivo
+                    parser_contr = ContributivoParser()
+                    contributivi = parser_contr.parse(file_path)
+
+                # Other types: skip (out of scope)
+
+            except Exception as e:
+                errori.append(f"{doc['file']}: {sanitize_error(e, environment=ENVIRONMENT)}")
+
+        # Build sorted bilanci list
+        bilanci = [dati for dati, _, _ in sorted(bilanci_per_anno.values(), key=lambda x: x[0].anno)]
+
+        # 5. VALIDATE bilanci
+        for bil in bilanci:
+            warnings.extend(valida_dati_bilancio(bil))
+
+        # 6. SCENARIOS
+        scenari = []
+        if bilanci:
+            try:
+                scenari = genera_scenari(bilanci, dichiarazioni, tipo)
+            except Exception as e:
+                errori.append(f"{nome_entita} scenari: {sanitize_error(e, environment=ENVIRONMENT)}")
+
+        entita = DatiEntita(
+            nome=nome_entita,
+            tipo=tipo,
+            settore_cndcec=settore,
+            dati_bilancio=bilanci,
+            dati_dichiarazioni=dichiarazioni,
+            dati_contributivi=contributivi,
+            scenari=scenari,
+        )
+        entita_list.append(entita)
+
+    if not entita_list:
+        return json.dumps({
+            "errore": "Nessuna entita riconosciuta dai documenti",
+            "errori": errori,
+        }, ensure_ascii=False, indent=2)
+
+    # 7. FILL: compila template per ogni entita
+    file_generati: list[str] = []
+    for entita in entita_list:
+        if not entita.dati_bilancio:
+            continue
+        nome_sanitized = entita.nome.lower().replace(" ", "_")
+        output_path = OUTPUT_DIR / f"pianificazione_{nome_sanitized}.xlsx"
+        try:
+            compila_template_beta(entita, output_path=output_path)
+            file_generati.append(str(output_path))
+        except Exception as e:
+            errori.append(f"Template {entita.nome}: {sanitize_error(e, environment=ENVIRONMENT)}")
+
+    # 8. CONSOLIDATE
+    entita_con_bilanci = [e for e in entita_list if e.dati_bilancio]
+    if len(entita_con_bilanci) > 1:
+        output_consolidato = OUTPUT_DIR / "pianificazione_consolidato.xlsx"
+        try:
+            compila_template_consolidato(entita_con_bilanci, output_path=output_consolidato)
+            file_generati.append(str(output_consolidato))
+        except Exception as e:
+            errori.append(f"Consolidato: {sanitize_error(e, environment=ENVIRONMENT)}")
+
+    # 9. SUMMARIZE
+    scenari_per_entita = {}
+    for entita in entita_list:
+        if entita.scenari:
+            scenari_per_entita[entita.nome] = [s.nome for s in entita.scenari]
+
+    riepilogo = {
+        "successo": True,
+        "entita_analizzate": len(entita_list),
+        "file_generati": file_generati,
+        "scenari_per_entita": scenari_per_entita,
+        "warnings": warnings,
+        "errori": errori,
+    }
+
+    return json.dumps(riepilogo, ensure_ascii=False, indent=2)
+
+
 # Dispatcher
 TOOL_FUNCTIONS = {
     "lista_analisi_disponibili": lambda **_: tool_lista_analisi_disponibili(),
@@ -654,6 +810,7 @@ TOOL_FUNCTIONS = {
     "analisi_previdenziale": lambda dati_contributivi_json, eta_attuale=50, eta_pensione=67, dichiarazioni_json=None, **_: tool_analisi_previdenziale(dati_contributivi_json, eta_attuale, eta_pensione, dichiarazioni_json),
     "genera_report": lambda analisi_json, tipo_analisi, **_: tool_genera_report(analisi_json, tipo_analisi),
     "analisi_bilancio_completa": lambda folder_path, **_: tool_analisi_bilancio_completa(folder_path),
+    "pianificazione_fiscale_completa": lambda folder_path, **_: tool_pianificazione_fiscale_completa(folder_path),
 }
 
 
