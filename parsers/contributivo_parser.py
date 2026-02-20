@@ -82,13 +82,6 @@ class ContributivoParser(BaseParser):
                                     break
                         break
 
-                    # Cerca settimane
-                    cell_str = str(cell or "").lower()
-                    if "settiman" in cell_str:
-                        for j in range(i + 1, len(row)):
-                            if row[j] and str(row[j]).strip().isdigit():
-                                # Associa settimane all'anno trovato prima
-                                pass
 
     def _parse_text(self, text: str, dati: DatiContributivi):
         """Estrae contributi dal testo libero."""

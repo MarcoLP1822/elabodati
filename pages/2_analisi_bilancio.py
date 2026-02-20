@@ -3,7 +3,7 @@
 import streamlit as st
 import pandas as pd
 
-from analyzers.bilancio import AnalizzatoreBilancio, calcola_indici
+from analyzers.bilancio import AnalizzatoreBilancio
 from reports.charts import (
     grafico_dashboard_indici,
     grafico_indice_trend,

@@ -9,8 +9,7 @@ from parsers.classifier import classifica_documento, classifica_cartella
 from parsers.bilancio_parser import BilancioParser
 from parsers.dichiarazioni_parser import DichiarazioniParser
 from parsers.contributivo_parser import ContributivoParser
-from parsers.excel_parser import ExcelParser
-from analyzers.bilancio import AnalizzatoreBilancio, calcola_indici
+from analyzers.bilancio import AnalizzatoreBilancio
 from analyzers.previdenziale import AnalizzatorePrevidenziale
 from reports.export import analisi_bilancio_to_excel, analisi_previdenziale_to_excel, save_excel
 from core.models import DatiBilancio

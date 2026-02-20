@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from core.models import DatiBilancio, VoceBilancio
+from core.models import DatiBilancio
 from core.utils import parse_importo, extract_year_from_filename
 from parsers.base import BaseParser
 

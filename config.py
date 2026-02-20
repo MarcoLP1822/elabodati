@@ -49,9 +49,6 @@ CATEGORIE_INDICI = {
     "crisi": ["dscr", "patrimonio_netto_positivo", "indice_allerta_settoriale"],
 }
 
-# Casse previdenziali
-CASSE_PREVIDENZIALI = ["INPS", "ENPAF", "ENPAM", "INPGI"]
-
 # Parametri default analisi previdenziale
 PREVIDENZIALE_DEFAULTS = {
     "eta_pensione": 67,

@@ -541,8 +541,6 @@ def tool_genera_report(analisi_json: str, tipo_analisi: str) -> str:
 def tool_analisi_bilancio_completa(folder_path: str) -> str:
     """Analisi completa: trova bilanci, estrae dati, calcola indici, genera report."""
     from pathlib import Path
-    from core.utils import extract_year_from_filename
-    
     safe_folder = validate_folder_path(folder_path, _ALLOWED_FOLDER_ROOTS)
     folder = safe_folder
     
