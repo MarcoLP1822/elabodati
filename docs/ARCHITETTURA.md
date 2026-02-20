@@ -8,7 +8,7 @@
 |---------|-----------|
 | **Linguaggio** | Python 3.11+ |
 | **Frontend** | Streamlit (multi-page app) |
-| **AI** | Anthropic Claude (Haiku 4.5) |
+| **AI** | Anthropic Claude |
 | **Protocollo agenti** | Model Context Protocol (MCP) |
 | **Estrazione PDF** | pdfplumber |
 | **Grafici** | Plotly |
@@ -57,10 +57,10 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │                     FONDAMENTA (core/)                          │
 │  ┌───────────────────┐  ┌────────────────┐  ┌───────────────┐  │
-│  │  models.py         │  │  utils.py       │  │  config.py    │  │
-│  │  Dataclass         │  │  parse_importo  │  │  Path, tipi,  │  │
-│  │  condivise         │  │  safe_divide    │  │  parametri    │  │
-│  │                    │  │  format_euro    │  │  default       │  │
+│  │  models.py         │  │  utils.py       │  │  security.py  │  │
+│  │  Dataclass         │  │  parse_importo  │  │  validate_path│  │
+│  │  condivise         │  │  safe_divide    │  │  sanitize_fn  │  │
+│  │                    │  │  format_euro    │  │  cleanup, PII │  │
 │  └───────────────────┘  └────────────────┘  └───────────────┘  │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -95,9 +95,10 @@ elabodati/
 │   ├── bilancio.py                 #   Calcolo indici di bilancio
 │   └── previdenziale.py            #   Proiezioni previdenziali
 │
-├── core/                           # Modelli dati e utility
+├── core/                           # Modelli dati, utility e sicurezza
 │   ├── models.py                   #   Dataclass condivise (9 modelli)
-│   └── utils.py                    #   Funzioni helper (parse, format)
+│   ├── utils.py                    #   Funzioni helper (parse, format)
+│   └── security.py                 #   Validazione path, sanitizzazione, GDPR
 │
 ├── reports/                        # Generazione output
 │   ├── charts.py                   #   Grafici Plotly
@@ -264,6 +265,20 @@ Supporta casse: INPS, ENPAF, ENPAM, INPGI.
 | `extract_year_from_filename(name)` | Estrae anno 4 cifre da nome file |
 | `get_file_extension(path)` | Estensione file in minuscolo |
 
+#### `security.py` — Sicurezza e GDPR
+
+| Funzione / Classe | Descrizione |
+|----------|-------------|
+| `validate_path(file_path, allowed_roots)` | Anti path-traversal: verifica che il percorso sia sotto directory consentite |
+| `validate_folder_path(folder_path, allowed_roots)` | Come sopra, per directory |
+| `sanitize_filename(filename)` | Rimuove componenti di path pericolosi, caratteri non sicuri, nomi riservati Windows |
+| `validate_file_size(file_bytes, max_size_mb)` | Verifica che il file non superi il limite dimensione |
+| `validate_json_payload(raw, allowed_keys)` | Whitelist di chiavi JSON accettate |
+| `sanitize_error(exception)` | In produzione restituisce messaggi generici; in development il dettaglio completo |
+| `cleanup_expired_files(directory, max_age_hours)` | Rimuove file più vecchi della retention (GDPR) |
+| `mask_pii(text)` | Maschera codici fiscali e altri dati sensibili |
+| `PIIMaskingFilter` | Filtro logging che applica `mask_pii` automaticamente a tutti i log |
+
 ---
 
 ### 5. Reports (`reports/`)
@@ -372,14 +387,14 @@ Export: download Excel diretto e compilazione template cliente.
 
 | Pacchetto | Versione | Utilizzo |
 |-----------|----------|----------|
-| `streamlit` | ≥ 1.30.0 | Framework web UI |
-| `pdfplumber` | ≥ 0.11.0 | Estrazione testo e tabelle da PDF |
-| `pandas` | ≥ 2.1.0 | Manipolazione dati tabulari |
-| `plotly` | ≥ 5.18.0 | Grafici interattivi |
-| `openpyxl` | ≥ 3.1.2 | Lettura/scrittura Excel |
-| `mcp[cli]` | ≥ 1.0.0 | Model Context Protocol SDK |
-| `anthropic` | ≥ 0.40.0 | Client API Anthropic Claude |
-| `python-dotenv` | ≥ 1.0.0 | Caricamento variabili `.env` |
+| `streamlit` | 1.53.0 | Framework web UI |
+| `pdfplumber` | 0.11.9 | Estrazione testo e tabelle da PDF |
+| `pandas` | 2.2.3 | Manipolazione dati tabulari |
+| `plotly` | 6.5.2 | Grafici interattivi |
+| `openpyxl` | 3.1.5 | Lettura/scrittura Excel |
+| `mcp[cli]` | 1.25.0 | Model Context Protocol SDK |
+| `anthropic` | 0.77.1 | Client API Anthropic Claude |
+| `python-dotenv` | 1.1.0 | Caricamento variabili `.env` |
 
 ---
 
@@ -395,12 +410,24 @@ La configurazione è centralizzata in `config.py`:
 | `CATEGORIE_INDICI` | dict (4 categorie) | Raggruppamento indici di bilancio |
 | `CASSE_PREVIDENZIALI` | list | INPS, ENPAF, ENPAM, INPGI |
 | `PREVIDENZIALE_DEFAULTS` | dict | Parametri default analisi previdenziale |
+| `MAX_FILE_SIZE_MB` | 50 | Limite dimensione upload (MB) |
+| `MAX_FILES_PER_SESSION` | 30 | Limite file per sessione |
+| `AGENT_MAX_ITERATIONS` | 15 | Limite iterazioni loop agente |
+| `ENVIRONMENT` | `production` | `production` o `development` |
+| `UPLOAD_RETENTION_HOURS` | 24 | Ore prima della cancellazione automatica upload |
+| `OUTPUT_RETENTION_HOURS` | 48 | Ore prima della cancellazione automatica output |
 
 **Variabili d'ambiente** (file `.env`):
 
 | Variabile | Descrizione |
 |-----------|-------------|
 | `ANTHROPIC_API_KEY` | Chiave API per l'agente AI |
+| `ENVIRONMENT` | `production` (default) o `development` |
+| `MAX_FILE_SIZE_MB` | Limite dimensione file upload |
+| `MAX_FILES_PER_SESSION` | Limite numero file per sessione |
+| `AGENT_MAX_ITERATIONS` | Limite iterazioni agente AI |
+| `UPLOAD_RETENTION_HOURS` | Retention file caricati (ore) |
+| `OUTPUT_RETENTION_HOURS` | Retention report generati (ore) |
 
 ---
 

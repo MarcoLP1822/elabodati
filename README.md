@@ -1,4 +1,4 @@
-# 📊 ElaboDati — Tool di Analisi Finanziaria
+# ElaboDati — Tool di Analisi Finanziaria
 
 Applicazione web per l'analisi automatizzata di bilanci aziendali e posizioni previdenziali, con estrazione dati da PDF, calcolo indici e generazione report.
 
@@ -32,30 +32,37 @@ Applicazione web per l'analisi automatizzata di bilanci aziendali e posizioni pr
 ## Architettura
 
 ```
-app.py                  # Entry point Streamlit
-agent.py                # Agente AI (Anthropic Claude)
-mcp_server.py           # Server MCP
-config.py               # Configurazione globale
+app.py                    # Entry point Streamlit
+agent.py                  # Agente AI (Anthropic Claude)
+mcp_server.py             # Server MCP
+config.py                 # Configurazione globale
 pages/
-  1_upload.py           # Upload e classificazione documenti
-  2_analisi_bilancio.py # Analisi di bilancio
+  1_upload.py             # Upload e classificazione documenti
+  2_analisi_bilancio.py   # Analisi di bilancio
   3_analisi_previdenziale.py # Analisi previdenziale
 parsers/
-  classifier.py         # Classificatore documenti
-  bilancio_parser.py    # Parser bilanci PDF
+  base.py                 # BaseParser (ABC, pdfplumber)
+  classifier.py           # Classificatore documenti
+  bilancio_parser.py      # Parser bilanci PDF
   dichiarazioni_parser.py # Parser dichiarazioni redditi
   contributivo_parser.py  # Parser estratti contributivi
-  excel_parser.py       # Parser file Excel
+  excel_parser.py         # Parser file Excel
 analyzers/
-  bilancio.py           # Calcolo indici di bilancio
-  previdenziale.py      # Analisi previdenziale
+  base.py                 # BaseAnalyzer (ABC)
+  bilancio.py             # Calcolo indici di bilancio
+  previdenziale.py        # Analisi previdenziale
 core/
-  models.py             # Dataclass condivise
-  utils.py              # Utility (format_euro, safe_divide, ecc.)
+  models.py               # Dataclass condivise
+  utils.py                # Utility (format_euro, safe_divide, ecc.)
+  security.py             # Validazione path, sanitizzazione file, GDPR
 reports/
-  export.py             # Export Excel
-  charts.py             # Grafici Plotly
-  template_filler.py    # Compilazione template
+  export.py               # Export Excel
+  charts.py               # Grafici Plotly
+  template_filler.py      # Compilazione template
+templates/                # Template Excel da compilare
+uploads/                  # File caricati dall'utente
+output/                   # Report generati
+docs/                     # Documentazione tecnica
 ```
 
 ## Requisiti
@@ -85,7 +92,34 @@ Crea un file `.env` nella root del progetto:
 
 ```env
 ANTHROPIC_API_KEY=sk-ant-...
+
+# Opzionali
+ENVIRONMENT=production          # production | development
+MAX_FILE_SIZE_MB=50             # Limite dimensione upload (MB)
+MAX_FILES_PER_SESSION=30        # Limite file per sessione
+AGENT_MAX_ITERATIONS=15         # Limite iterazioni loop agente
+UPLOAD_RETENTION_HOURS=24       # Ore prima della cancellazione automatica upload
+OUTPUT_RETENTION_HOURS=48       # Ore prima della cancellazione automatica output
 ```
+
+## Sicurezza
+
+- **Path validation**: ogni percorso proveniente dall'esterno è validato contro directory consentite (anti path-traversal)
+- **Sanitizzazione filename**: nomi file utente ripuliti da componenti pericolosi
+- **JSON payload validation**: whitelist di chiavi accettate nei dati in ingresso
+- **Rate limiting**: loop agente limitato a N iterazioni
+- **Error sanitization**: in produzione nessun dettaglio interno esposto all'utente
+- **PII masking**: codici fiscali e dati sensibili mascherati nei log
+- **Pulizia automatica**: file scaduti rimossi all'avvio dell'app (GDPR)
+
+Per verificare vulnerabilità note nelle dipendenze:
+
+```bash
+pip install pip-audit
+pip-audit -r requirements.txt
+```
+
+Il file `requirements.lock` contiene il pin esatto di tutte le dipendenze (incluse transitive) per build riproducibili.
 
 ## Utilizzo
 
@@ -132,5 +166,11 @@ python mcp_server.py
 - **Data processing:** pandas
 - **Grafici:** Plotly
 - **Export:** openpyxl
-- **AI:** Anthropic Claude (Haiku 4.5)
+- **AI:** Anthropic Claude
 - **Protocollo agenti:** MCP (Model Context Protocol)
+
+## Documentazione
+
+- [Architettura](docs/ARCHITETTURA.md) — Diagrammi dei layer, moduli, flusso dati
+- [Workflow Web](docs/WORKFLOW_WEB.md) — Flusso utente nell'interfaccia Streamlit
+- [Workflow Agentico](docs/WORKFLOW_AGENTICO.md) — Agent CLI e MCP Server

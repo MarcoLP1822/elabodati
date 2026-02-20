@@ -1,5 +1,6 @@
 """Configurazione globale dell'applicazione."""
 
+import os
 from pathlib import Path
 
 # Directory di base
@@ -10,6 +11,20 @@ OUTPUT_DIR = BASE_DIR / "output"
 # Crea le directory se non esistono
 UPLOAD_DIR.mkdir(exist_ok=True)
 OUTPUT_DIR.mkdir(exist_ok=True)
+
+# Security — Upload
+MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "50"))
+MAX_FILES_PER_SESSION = int(os.getenv("MAX_FILES_PER_SESSION", "30"))
+
+# Security — Agent
+AGENT_MAX_ITERATIONS = int(os.getenv("AGENT_MAX_ITERATIONS", "15"))
+
+# Environment: "production" | "development"
+ENVIRONMENT = os.getenv("ENVIRONMENT", "production")
+
+# Data retention (GDPR)
+UPLOAD_RETENTION_HOURS = int(os.getenv("UPLOAD_RETENTION_HOURS", "24"))
+OUTPUT_RETENTION_HOURS = int(os.getenv("OUTPUT_RETENTION_HOURS", "48"))
 
 # Tipi di documento supportati
 TIPO_DOCUMENTO = {

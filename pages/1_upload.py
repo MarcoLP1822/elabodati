@@ -1,6 +1,7 @@
 """Pagina di caricamento e classificazione documenti."""
 
 import json
+import time
 from pathlib import Path
 
 import streamlit as st
@@ -8,7 +9,11 @@ import pandas as pd
 
 from parsers.classifier import classifica_documento
 from parsers.bilancio_parser import BilancioParser
-from config import TIPO_DOCUMENTO, UPLOAD_DIR
+from core.security import sanitize_filename, validate_file_size, SecurityError, sanitize_error
+from config import (
+    TIPO_DOCUMENTO, UPLOAD_DIR, MAX_FILE_SIZE_MB, MAX_FILES_PER_SESSION,
+    ENVIRONMENT, UPLOAD_RETENTION_HOURS,
+)
 
 st.set_page_config(page_title="Caricamento Documenti", page_icon="📁", layout="wide")
 st.title("Caricamento Documenti")
@@ -22,8 +27,16 @@ def _salva_cache(classificazione: list[dict]):
 
 
 def _carica_cache() -> list[dict] | None:
-    """Carica classificazione da cache su disco."""
+    """Carica classificazione da cache su disco, con controllo scadenza."""
     if CACHE_FILE.exists():
+        # Verifica scadenza cache
+        try:
+            age_hours = (time.time() - CACHE_FILE.stat().st_mtime) / 3600
+            if age_hours > UPLOAD_RETENTION_HOURS:
+                CACHE_FILE.unlink()
+                return None
+        except OSError:
+            return None
         try:
             return json.loads(CACHE_FILE.read_text(encoding="utf-8"))
         except Exception:
@@ -53,22 +66,35 @@ uploaded_files = st.file_uploader(
 # Quando ci sono nuovi file nell'uploader, salvali su disco
 if uploaded_files:
     nomi_salvati = st.session_state.get("_nomi_file_salvati", set())
-    nuovi = False
-    for f in uploaded_files:
-        if f.name not in nomi_salvati:
-            tmp_path = UPLOAD_DIR / f.name
-            file_bytes = f.getvalue()
-            if not file_bytes:
-                st.warning(f"Il file '{f.name}' e' vuoto, saltato.")
-                continue
-            tmp_path.write_bytes(file_bytes)
-            nomi_salvati.add(f.name)
-            nuovi = True
-    st.session_state._nomi_file_salvati = nomi_salvati
 
-    if nuovi:
-        # Invalida cache session_state per forzare riclassificazione
-        st.session_state.pop("classificazione", None)
+    if len(nomi_salvati) >= MAX_FILES_PER_SESSION:
+        st.error(f"Limite di {MAX_FILES_PER_SESSION} file per sessione raggiunto.")
+    else:
+        nuovi = False
+        for f in uploaded_files:
+            if len(nomi_salvati) >= MAX_FILES_PER_SESSION:
+                st.warning(f"Limite di {MAX_FILES_PER_SESSION} file raggiunto, restanti ignorati.")
+                break
+            safe_name = sanitize_filename(f.name)
+            if safe_name not in nomi_salvati:
+                file_bytes = f.getvalue()
+                if not file_bytes:
+                    st.warning(f"Il file '{safe_name}' e' vuoto, saltato.")
+                    continue
+                try:
+                    validate_file_size(file_bytes, MAX_FILE_SIZE_MB)
+                except SecurityError as exc:
+                    st.error(f"File '{safe_name}': {exc}")
+                    continue
+                tmp_path = UPLOAD_DIR / safe_name
+                tmp_path.write_bytes(file_bytes)
+                nomi_salvati.add(safe_name)
+                nuovi = True
+        st.session_state._nomi_file_salvati = nomi_salvati
+
+        if nuovi:
+            # Invalida cache session_state per forzare riclassificazione
+            st.session_state.pop("classificazione", None)
 
 # --- Da qui in poi: mostra sempre lo stato corrente ---
 nomi_salvati = st.session_state.get("_nomi_file_salvati", set())
@@ -211,7 +237,7 @@ def sezione_estrazione():
                         dati.anno = bil["anno"]
                     dati_list.append(dati)
                 except Exception as e:
-                    errori.append(f"{bil['file']}: {e}")
+                    errori.append(f"{bil['file']}: {sanitize_error(e, environment=ENVIRONMENT)}")
             progress.progress((i + 1) / len(bilanci))
 
         if errori:

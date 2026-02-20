@@ -2,7 +2,6 @@
 
 import json
 import os
-import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -22,7 +21,15 @@ from analyzers.previdenziale import AnalizzatorePrevidenziale
 from reports.export import analisi_bilancio_to_excel, analisi_previdenziale_to_excel, save_excel
 from core.models import DatiBilancio, DatiContributivi, DatiDichiarazione
 from core.utils import format_euro, format_percentuale
-from config import TIPO_DOCUMENTO, CATEGORIE_INDICI, OUTPUT_DIR
+from core.security import (
+    validate_path, validate_folder_path, SecurityError, sanitize_error,
+    validate_json_payload, BILANCIO_KEYS, CONTRIBUTIVI_KEYS,
+)
+from config import TIPO_DOCUMENTO, CATEGORIE_INDICI, OUTPUT_DIR, UPLOAD_DIR, AGENT_MAX_ITERATIONS, ENVIRONMENT
+
+# Directory consentite per le operazioni su file
+_ALLOWED_FILE_ROOTS = [UPLOAD_DIR, OUTPUT_DIR]
+_ALLOWED_FOLDER_ROOTS = [UPLOAD_DIR]
 
 # Configurazione
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
@@ -237,21 +244,24 @@ def tool_lista_analisi_disponibili() -> str:
 
 
 def tool_classifica_documento(file_path: str) -> str:
-    result = classifica_documento(file_path)
+    safe_path = validate_path(file_path, _ALLOWED_FILE_ROOTS)
+    result = classifica_documento(str(safe_path))
     result["tipo_descrizione"] = TIPO_DOCUMENTO.get(result["tipo"], result["tipo"])
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
 def tool_classifica_cartella(folder_path: str) -> str:
-    risultati = classifica_cartella(folder_path)
+    safe_folder = validate_folder_path(folder_path, _ALLOWED_FOLDER_ROOTS)
+    risultati = classifica_cartella(str(safe_folder))
     for r in risultati:
         r["tipo_descrizione"] = TIPO_DOCUMENTO.get(r["tipo"], r["tipo"])
     return json.dumps(risultati, ensure_ascii=False, indent=2)
 
 
 def tool_estrai_dati_bilancio(file_path: str, anno: int | None = None) -> str:
+    safe_path = validate_path(file_path, _ALLOWED_FILE_ROOTS)
     parser = BilancioParser()
-    dati = parser.parse(file_path)
+    dati = parser.parse(str(safe_path))
     if anno:
         dati.anno = anno
 
@@ -294,8 +304,9 @@ def tool_estrai_dati_bilancio(file_path: str, anno: int | None = None) -> str:
 
 
 def tool_estrai_dati_dichiarazione(file_path: str) -> str:
+    safe_path = validate_path(file_path, _ALLOWED_FILE_ROOTS)
     parser = DichiarazioniParser()
-    dati = parser.parse(file_path)
+    dati = parser.parse(str(safe_path))
 
     return json.dumps({
         "tipo": dati.tipo,
@@ -313,8 +324,9 @@ def tool_estrai_dati_dichiarazione(file_path: str) -> str:
 
 
 def tool_estrai_dati_contributivi(file_path: str) -> str:
+    safe_path = validate_path(file_path, _ALLOWED_FILE_ROOTS)
     parser = ContributivoParser()
-    dati = parser.parse(file_path)
+    dati = parser.parse(str(safe_path))
 
     return json.dumps({
         "nome": dati.nome,
@@ -334,8 +346,13 @@ def tool_calcola_indici_bilancio(dati_bilancio_json: str) -> str:
 
     dati_list = []
     for r in raw:
+        r = validate_json_payload(r, BILANCIO_KEYS)
         sp = r.get("stato_patrimoniale", r)
+        if isinstance(sp, dict) and sp is not r:
+            sp = validate_json_payload(sp, BILANCIO_KEYS)
         ce = r.get("conto_economico", r)
+        if isinstance(ce, dict) and ce is not r:
+            ce = validate_json_payload(ce, BILANCIO_KEYS)
         d = DatiBilancio(
             anno=r.get("anno", 0),
             denominazione=r.get("denominazione", ""),
@@ -400,6 +417,7 @@ def tool_analisi_previdenziale(
 
     dati_contrib = []
     for r in raw_contrib:
+        r = validate_json_payload(r, CONTRIBUTIVI_KEYS)
         d = DatiContributivi(
             nome=r.get("nome", ""),
             codice_fiscale=r.get("codice_fiscale", ""),
@@ -455,17 +473,38 @@ def tool_genera_report(analisi_json: str, tipo_analisi: str) -> str:
         for r in raw if isinstance(raw, list) else [raw]:
             sp = r.get("stato_patrimoniale", r)
             ce = r.get("conto_economico", r)
-            d = DatiBilancio(anno=r.get("anno", 0))
-            d.denominazione = r.get("denominazione", "")
-            for k in ("totale_attivo", "immobilizzazioni", "attivo_circolante", "liquidita",
-                       "crediti", "crediti_verso_soci", "crediti_entro", "crediti_oltre",
-                       "rimanenze", "ratei_risconti_attivo", "patrimonio_netto", "tfr", "tfm",
-                       "fondi_rischi", "debiti", "debiti_breve", "debiti_lungo",
-                       "ratei_risconti_passivo", "totale_passivo"):
-                setattr(d, k, sp.get(k, 0))
-            for k in ("ricavi", "valore_produzione", "costo_produzione", "ebitda",
-                       "oneri_finanziari", "risultato_ante_imposte", "imposte", "utile_perdita"):
-                setattr(d, k, ce.get(k, 0))
+            d = DatiBilancio(
+                anno=r.get("anno", 0),
+                denominazione=r.get("denominazione", ""),
+                totale_attivo=sp.get("totale_attivo", 0),
+                immobilizzazioni=sp.get("immobilizzazioni", 0),
+                attivo_circolante=sp.get("attivo_circolante", 0),
+                liquidita=sp.get("liquidita", 0),
+                crediti=sp.get("crediti", 0),
+                crediti_verso_soci=sp.get("crediti_verso_soci", 0),
+                crediti_entro=sp.get("crediti_entro", 0),
+                crediti_oltre=sp.get("crediti_oltre", 0),
+                rimanenze=sp.get("rimanenze", 0),
+                ratei_risconti_attivo=sp.get("ratei_risconti_attivo", 0),
+                patrimonio_netto=sp.get("patrimonio_netto", 0),
+                tfr=sp.get("tfr", 0),
+                tfm=sp.get("tfm", 0),
+                fondi_rischi=sp.get("fondi_rischi", 0),
+                debiti=sp.get("debiti", 0),
+                debiti_breve=sp.get("debiti_breve", 0),
+                debiti_lungo=sp.get("debiti_lungo", 0),
+                ratei_risconti_passivo=sp.get("ratei_risconti_passivo", 0),
+                totale_passivo=sp.get("totale_passivo", 0),
+                ricavi=ce.get("ricavi", 0),
+                valore_produzione=ce.get("valore_produzione", 0),
+                costo_produzione=ce.get("costo_produzione", 0),
+                ebitda=ce.get("ebitda", 0),
+                oneri_finanziari=ce.get("oneri_finanziari", 0),
+                risultato_ante_imposte=ce.get("risultato_ante_imposte", 0),
+                imposte=ce.get("imposte", 0),
+                utile_perdita=ce.get("utile_perdita", 0),
+                posizione_finanziaria_netta=r.get("posizione_finanziaria_netta", 0),
+            )
             dati_list.append(d)
 
         analyzer = AnalizzatoreBilancio()
@@ -504,9 +543,8 @@ def tool_analisi_bilancio_completa(folder_path: str) -> str:
     from pathlib import Path
     from core.utils import extract_year_from_filename
     
-    folder = Path(folder_path)
-    if not folder.exists():
-        return json.dumps({"errore": f"Cartella '{folder_path}' non trovata"})
+    safe_folder = validate_folder_path(folder_path, _ALLOWED_FOLDER_ROOTS)
+    folder = safe_folder
     
     # Trova i bilanci nella cartella (priorità: bilancio depositato > situazione contabile)
     bilanci_depositati = []
@@ -537,7 +575,7 @@ def tool_analisi_bilancio_completa(folder_path: str) -> str:
             if anno not in dati_per_anno or dati.totale_attivo > dati_per_anno[anno][0].totale_attivo:
                 dati_per_anno[anno] = (dati, 1, file.name)
         except Exception as e:
-            errori.append(f"{file.name}: {e}")
+            errori.append(f"{file.name}: {sanitize_error(e, environment=ENVIRONMENT)}")
     
     # Poi le situazioni contabili (priorità bassa = 2)
     for file in situazioni_contabili:
@@ -550,7 +588,7 @@ def tool_analisi_bilancio_completa(folder_path: str) -> str:
             elif dati_per_anno[anno][1] == 2 and dati.totale_attivo > dati_per_anno[anno][0].totale_attivo:
                 dati_per_anno[anno] = (dati, 2, file.name)
         except Exception as e:
-            errori.append(f"{file.name}: {e}")
+            errori.append(f"{file.name}: {sanitize_error(e, environment=ENVIRONMENT)}")
     
     if not dati_per_anno:
         return json.dumps({"errore": "Impossibile estrarre dati dai bilanci", "dettagli": errori})
@@ -640,13 +678,13 @@ class FinancialAgent:
         try:
             return TOOL_FUNCTIONS[tool_name](**tool_input)
         except Exception as e:
-            return json.dumps({"errore": str(e)})
+            return json.dumps({"errore": sanitize_error(e, environment=ENVIRONMENT)})
 
     def chat(self, user_message: str) -> str:
         """Invia un messaggio e gestisce il loop di tool calls."""
         self.messages.append({"role": "user", "content": user_message})
 
-        while True:
+        for _iteration in range(AGENT_MAX_ITERATIONS):
             response = self.client.messages.create(
                 model=MODEL,
                 max_tokens=4096,
@@ -686,6 +724,10 @@ class FinancialAgent:
                 })
 
             self.messages.append({"role": "user", "content": tool_results})
+
+        # Raggiunto il limite di iterazioni
+        return ("Ho raggiunto il limite di operazioni per questa richiesta. "
+                "Prova a riformulare in modo più specifico.")
 
     def _extract_text(self, content) -> str:
         texts = []

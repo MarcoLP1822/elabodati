@@ -9,7 +9,8 @@ from analyzers.previdenziale import AnalizzatorePrevidenziale
 from reports.charts import grafico_gap_previdenziale
 from reports.export import analisi_previdenziale_to_excel
 from core.utils import format_euro, format_percentuale
-from config import UPLOAD_DIR
+from core.security import sanitize_filename, validate_file_size, SecurityError, sanitize_error
+from config import UPLOAD_DIR, MAX_FILE_SIZE_MB, ENVIRONMENT
 
 st.set_page_config(page_title="Analisi Previdenziale", page_icon="🏦", layout="wide")
 st.title("Analisi Previdenziale")
@@ -32,11 +33,17 @@ def sezione_analisi_previdenziale():
         st.info("Nessun estratto contributivo trovato tra i documenti caricati. Puoi caricarne uno qui sotto.")
         uploaded = st.file_uploader("Carica estratto contributivo", type=["pdf"], key="contrib_upload")
         if uploaded:
-            tmp_path = UPLOAD_DIR / uploaded.name
+            safe_name = sanitize_filename(uploaded.name)
             file_bytes = uploaded.getvalue()
             if file_bytes:
+                try:
+                    validate_file_size(file_bytes, MAX_FILE_SIZE_MB)
+                except SecurityError as exc:
+                    st.error(str(exc))
+                    return
+                tmp_path = UPLOAD_DIR / safe_name
                 tmp_path.write_bytes(file_bytes)
-                docs_contributivi = [{"file": uploaded.name, "tipo": "contributivo", "anno": None}]
+                docs_contributivi = [{"file": safe_name, "tipo": "contributivo", "anno": None}]
             else:
                 st.error("Il file caricato e' vuoto.")
                 return
@@ -61,7 +68,7 @@ def sezione_analisi_previdenziale():
                     dati = contrib_parser.parse(file_path)
                     dati_contributivi.append(dati)
                 except Exception as e:
-                    st.error(f"Errore elaborazione {doc['file']}: {e}")
+                    st.error(f"Errore elaborazione {doc['file']}: {sanitize_error(e, environment=ENVIRONMENT)}")
 
         dich_parser = DichiarazioniParser()
         dichiarazioni = []
@@ -72,7 +79,7 @@ def sezione_analisi_previdenziale():
                     dich = dich_parser.parse(file_path)
                     dichiarazioni.append(dich)
                 except Exception as e:
-                    st.error(f"Errore elaborazione {doc['file']}: {e}")
+                    st.error(f"Errore elaborazione {doc['file']}: {sanitize_error(e, environment=ENVIRONMENT)}")
 
         if not dati_contributivi:
             st.error("Nessun dato contributivo estratto. Verifica i file caricati.")
