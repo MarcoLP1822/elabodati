@@ -10,12 +10,7 @@ from reports.charts import (
     grafico_composizione_patrimoniale,
     grafico_conto_economico,
 )
-from reports.export import analisi_bilancio_to_excel, indici_to_dataframe
-# NOTE: compila_template_bilancio / TEMPLATE_PATH removed — old API replaced by
-# compila_template_beta (DatiEntita-based) in reports.template_filler.
-# The template export button below is disabled until the page is updated to
-# build a DatiEntita object from the analysis results.
-# from reports.template_filler import compila_template_bilancio, TEMPLATE_PATH
+from reports.export import analisi_bilancio_to_excel
 from core.utils import format_percentuale, format_euro
 
 st.set_page_config(page_title="Analisi di Bilancio", page_icon="📈", layout="wide")

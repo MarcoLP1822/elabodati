@@ -317,8 +317,6 @@ def analisi_previdenziale_tool(
         eta_pensione: Eta prevista di pensionamento.
         dichiarazioni_json: JSON opzionale con le dichiarazioni redditi per calcolare il tasso di sostituzione.
     """
-    from core.models import DatiContributivi, DatiDichiarazione
-
     raw_contrib = json.loads(dati_contributivi_json)
     if isinstance(raw_contrib, dict):
         raw_contrib = [raw_contrib]
@@ -459,7 +457,7 @@ def genera_report(analisi_json: str, tipo_analisi: str, formato: str = "excel") 
         path = save_excel(excel, "report_bilancio.xlsx")
 
     elif tipo_analisi == "previdenziale":
-        from core.models import AnalisiPrevidenziale as AP, DatiContributivi
+        from core.models import AnalisiPrevidenziale as AP
         ap = AP(
             nome=raw.get("nome", ""),
             eta_attuale=raw.get("eta_attuale", 0),

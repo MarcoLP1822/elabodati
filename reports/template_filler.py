@@ -6,10 +6,9 @@ from pathlib import Path
 from typing import Optional
 
 from openpyxl import load_workbook
-from openpyxl.workbook import Workbook
 
 from config import FISCAL_CONSTANTS, TEMPLATE_BETA_PATH, SETTORE_CNDCEC_MAP
-from core.models import DatiBilancio, DatiEntita, ScenarioFiscale
+from core.models import DatiBilancio, DatiEntita
 from reports._irpef_filler import compila_calcolo_irpef
 from reports._pf3_filler import PF3_SHEET_NAME, compila_pf3
 
