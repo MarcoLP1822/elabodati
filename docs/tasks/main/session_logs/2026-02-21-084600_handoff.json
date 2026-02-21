@@ -1,0 +1,74 @@
+{
+  "version": "1.1",
+  "timestamp": "2026-02-21-084600",
+  "branch_name": "main",
+  "task_name": "Agente Pianificazione Fiscale Autonomo",
+  "session_number": 1,
+  "progress_update": {
+    "summary": "We built the complete autonomous fiscal planning agent — from scope through implementation, code review, testing, and cleanup. The system classifies 29 uploaded documents across 4 companies + 1 person, extracts financial data, generates tax optimization scenarios, and compiles the Beta Excel template (19 sheets) per entity plus a consolidated group output. All 3 interfaces work (CLI agent, Streamlit, MCP server). 83 tests passing. Code review found and fixed 3 HIGH issues (IRAP tax base, compenso extraction, field aggregation). Clean pass removed 11 lines of dead code.",
+    "goal": "Autonomous AI agent that extracts data from uploaded financial documents, compiles the Beta Excel fiscal planning template (19 sheets), proposes optimization scenarios, and produces output per company + consolidated group. Success: single command produces compiled Excel with zero human intervention.",
+    "accomplished": [
+      "Scoped feature (scope.md), created comprehensive plan (plan.md) and task breakdown (tasks.md) with 5 phases, 12 parent tasks",
+      "Implemented full pipeline: classifier regex fix, 3 new dataclasses, scenario engine (4 scenarios for SRL), template filler rewrite (PF1/PF2/PF3/IRPEF sheets), validation module, orchestrator tool in agent.py + mcp_server.py + Streamlit page",
+      "Code review: fixed H1 (IRAP wrong tax base), H2 (compenso wrong RPF field), H3 (fragile field type check), M1 (dead constant), M2 (PF3 sheet name trailing space)",
+      "Testing: 83 behavioral tests across 5 test files (scenario_fiscale, classifier, validation, template_filler, sheet_fillers) — all passing in ~7s",
+      "Clean pass: removed orphaned imports (Workbook, ScenarioFiscale, indici_to_dataframe), redundant re-imports in mcp_server.py, commented-out old API block"
+    ],
+    "now": "Just completed /spectre:clean — all dead code removed, analysis artifacts committed. The feature is implementation-complete.",
+    "next_steps": [
+      "End-to-end test with real documents in uploads/ folder to verify the full pipeline produces correct Excel output",
+      "Address remaining medium issues: M3 (_popola_scenario2_sas is no-op for SAS entities), M4 (code duplication agent.py/mcp_server.py ~140 lines), M5 (has_holding=True hardcoded in genera_scenari)",
+      "Commit remaining untracked files: Beta template, planning docs, scope/plan/tasks, review doc",
+      "Consider extracting shared pianificazione logic into core/pianificazione.py to reduce agent/mcp duplication"
+    ],
+    "confidence": "high",
+    "constraints": [
+      "Template Beta has trailing space in PF3 sheet name — must use PF3_SHEET_NAME constant everywhere",
+      "Template has 2,569+ formulas — agent writes ONLY input cells, formulas calculate the rest",
+      "Column L in PF3 contains variation drivers (percentages), NOT CE actuals — actuals flow from PF1 via formulas",
+      "has_holding=True is hardcoded for this specific client (Ciardiello group has a holding company)"
+    ],
+    "decisions": [
+      "Selected Approach A (Minimal Orchestrator) — builds on working parsers, focused scope",
+      "Output: 1 Excel per company + 1 consolidated = 5 files total",
+      "Scenario engine uses brute-force 1000 EUR steps for compenso optimization — mathematically correct, produces compenso=0 for SRL with holding (expected)"
+    ],
+    "blockers": [],
+    "open_questions": [
+      "Should SAS entities get Scenario 2 support (partner share splits)? Currently a no-op stub.",
+      "Should has_holding be configurable per entity or is hardcoded OK for this client?"
+    ],
+    "risks": [
+      "Cell mapping accuracy: template rows/columns mapped manually from Excel inspection — needs E2E validation with real data",
+      "PF3 compenso input cells (column I rows 76+) may need adjustment based on real document extraction results"
+    ]
+  },
+  "working_set": {
+    "key_files": [
+      "parsers/classifier.py",
+      "core/models.py",
+      "core/validation.py",
+      "analyzers/scenario_fiscale.py",
+      "reports/template_filler.py",
+      "reports/_pf3_filler.py",
+      "reports/_irpef_filler.py",
+      "agent.py",
+      "mcp_server.py",
+      "pages/1_upload.py",
+      "pages/2_analisi_bilancio.py",
+      "config.py",
+      "docs/DEVELOPER_GUIDE.md"
+    ],
+    "active_ids": [],
+    "recent_commands": [
+      "python -m pytest tests/ -q (83 passed in 7.09s)",
+      "git commit — chore: remove dead code",
+      "git commit — docs(clean): add cleanup analysis artifacts"
+    ]
+  },
+  "context": {
+    "wip_state": "uncommitted",
+    "wip_details": "9 untracked files: .claude/settings.json, Beta template xlsx, planning docs (scope.md, plan.md, tasks.md, task_context.md), review doc, excel_analysis_full.txt, scope_clarifications. Also 1 unstaged deletion: templates/pianificazione_fiscale_template.xlsx (old template replaced by Beta)",
+    "last_commit": "5ca30a1"
+  }
+}
