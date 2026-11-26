@@ -1,5 +1,9 @@
 # ElaboDati — Tool di Analisi Finanziaria
 
+> **In breve.** Uno strumento per commercialisti e consulenti. Gli dai i PDF di un bilancio aziendale, delle dichiarazioni dei redditi o di un estratto contributivo (INPS, ENPAF, ENPAM, INPGI) e lui estrae i numeri, calcola gli indici di salute dell'azienda, stima la pensione futura e compila da solo il foglio Excel di pianificazione fiscale. Si usa dal browser; può usarlo anche Claude come assistente.
+>
+> **A che punto è:** funzionante, con 83 test automatici sulla parte fiscale. Ultimo lavoro: febbraio 2026.
+
 Applicazione web per l'analisi automatizzata di bilanci aziendali e posizioni previdenziali, con estrazione dati da PDF, calcolo indici e generazione report.
 
 ## Funzionalità
